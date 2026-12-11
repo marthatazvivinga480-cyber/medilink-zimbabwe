@@ -72,6 +72,20 @@ Demo accounts:
 
 A demo prescription code is printed by the seed command.
 
+## Create an admin account
+
+The seed data does not include an admin. Create one from `server` with a password
+of at least 12 characters (PowerShell):
+
+```powershell
+$env:ADMIN_EMAIL = "admin@example.com"
+$env:ADMIN_NAME = "Your Name"
+$env:ADMIN_PASSWORD = "a long passphrase"
+npm run create:admin
+```
+
+The script refuses to overwrite an existing account. Sign in at `/login`; admins go to `/admin`.
+
 ## 3. Start backend
 
 ```bash

@@ -11,7 +11,7 @@
     "merge:tendai": "tsx src/mergeDuplicateTendai.ts",
     "cleanup:doctors": "tsx src/cleanupDoctorData.ts",
     "cleanup:patient-demo": "tsx src/cleanupPatientDemoData.ts",
-    "reset:doctor-password": "tsx src/resetDoctorPassword.ts",
+    "create:admin": "tsx src/createAdmin.ts",
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:integration": "npm run build && node --test tests/integration/*.test.mjs",
     "dev:test": "npm run build && node scripts/dev-test.mjs"
