@@ -333,6 +333,7 @@ function methodIcon(
 
 export default function Payments() {
   const [search, setSearch] = useState("");
+  const [payingId, setPayingId] = useState("");
   const [params] = useSearchParams();
   const [payments, setPayments] =
     useState<Payment[]>([]);
@@ -503,6 +504,47 @@ export default function Payments() {
         "partially_paid",
       ].includes(payment.status)
     ).length;
+
+  // Paynow sends the patient back to this page without an id, so the id of the
+  // payment being paid is kept in sessionStorage and checked on return.
+  useEffect(() => {
+    const pendingId = sessionStorage.getItem("pendingPaynowPayment");
+    if (!pendingId) return;
+    sessionStorage.removeItem("pendingPaynowPayment");
+    void (async () => {
+      try {
+        const { data } = await api.get(`/payments/${pendingId}/paynow-status`);
+        if (data.status === "paid") {
+          setSuccess("Your online payment was received. Thank you.");
+        } else if (data.status === "failed") {
+          setError(data.failureReason || "The online payment did not go through.");
+        } else {
+          setSuccess("Your payment is being processed. This page will update when Paynow confirms it.");
+        }
+      } catch {
+        setError("We could not confirm your online payment yet. Please check again shortly.");
+      }
+      await loadData(true);
+    })();
+  }, []);
+
+  async function payOnline(paymentId: string) {
+    setError("");
+    setSuccess("");
+    setPayingId(paymentId);
+    try {
+      const { data } = await api.post(`/payments/${paymentId}/paynow`);
+      sessionStorage.setItem("pendingPaynowPayment", paymentId);
+      window.location.assign(data.redirectUrl);
+    } catch (requestError: unknown) {
+      const message =
+        (requestError as { response?: { data?: { message?: string } } })
+          ?.response?.data?.message ??
+        "We could not start the online payment. Please try again.";
+      setError(message);
+      setPayingId("");
+    }
+  }
 
   async function createPayment() {
     setError("");
@@ -809,9 +851,9 @@ export default function Payments() {
 
               <p className="mt-2 text-sm leading-6 text-[#71818C]">
                 Choose an appointment and a
-                payment method. Real gateway
-                processing will be connected
-                separately.
+                payment method. Once a
+                payment is created you can pay
+                it online with Paynow.
               </p>
             </div>
 
@@ -1335,6 +1377,24 @@ export default function Payments() {
                             </p>
                           </div>
                         </div>
+
+                        {["unpaid", "pending", "failed"].includes(payment.status) &&
+                          payment.currency === "USD" &&
+                          Number(payment.patientBalance) > 0 && (
+                          <div className="mt-4 flex flex-col gap-2 rounded-xl border border-[#E0E8EC] bg-[#FAFCFD] p-4 sm:flex-row sm:items-center sm:justify-between">
+                            <p className="text-sm text-[#5F6F79]">
+                              Pay the {formatMoney(payment.patientBalance, payment.currency)} balance securely with Paynow (EcoCash, OneMoney, cards and more).
+                            </p>
+                            <button
+                              type="button"
+                              className="btn-primary"
+                              disabled={payingId === payment._id}
+                              onClick={() => void payOnline(payment._id)}
+                            >
+                              {payingId === payment._id ? "Opening Paynow..." : "Pay online"}
+                            </button>
+                          </div>
+                        )}
 
                         {payment.method ===
                           "medical_aid" && (

@@ -1,7 +1,14 @@
 import { notifyPayment, paymentSnapshot } from "../services/paymentNotifications.js";
 import { resolvePaymentAmounts } from "../services/paymentAmounts.js";
-import { Router } from "express";
+import express, { Router } from "express";
 import mongoose from "mongoose";
+import {
+  initiatePaynowCheckout,
+  isPaynowConfigured,
+  mapPaynowStatus,
+  parsePaynowResult,
+  pollPaynowStatus,
+} from "../services/paynowGateway.js";
 import { z } from "zod";
 
 import {
@@ -13,6 +20,7 @@ import { Appointment } from "../models/Appointment.js";
 import { Doctor } from "../models/Doctor.js";
 import { Patient } from "../models/Patient.js";
 import { Payment } from "../models/Payment.js";
+import { User } from "../models/User.js";
 
 const router = Router();
 
@@ -909,6 +917,222 @@ router.patch(
       });
     }
   }
+);
+
+/* ------------------------------------------------------------------ */
+/* Paynow online checkout                                              */
+/* ------------------------------------------------------------------ */
+
+type PaynowOutcome = "paid" | "failed" | "pending";
+
+/**
+ * Applies a verified Paynow status to a payment. Idempotent: repeated
+ * callbacks for an already-settled payment change nothing.
+ */
+async function applyPaynowOutcome(
+  payment: InstanceType<typeof Payment>,
+  paynowStatus: { status: string; amount: number; paynowReference: string },
+) {
+  const outcome = mapPaynowStatus(paynowStatus.status) as PaynowOutcome;
+
+  if (payment.status === "paid" || payment.status === "refunded") {
+    return payment;
+  }
+
+  if (outcome === "paid") {
+    // Only settle when Paynow confirms the exact amount we asked for.
+    const expected = Math.round(Number(payment.patientBalance ?? payment.amount) * 100) / 100;
+    if (Math.round(paynowStatus.amount * 100) / 100 !== expected) {
+      console.error(JSON.stringify({ event: "paynow_amount_mismatch", paymentId: String(payment._id) }));
+      payment.status = "failed";
+      payment.failureReason = "Paynow confirmed an amount that does not match the amount due.";
+    } else {
+      payment.status = "paid";
+      payment.amountPaid = expected;
+      payment.patientBalance = 0;
+      payment.paymentDate = new Date();
+      payment.failureReason = "";
+    }
+  } else if (outcome === "failed") {
+    payment.status = "failed";
+    payment.failureReason = `Paynow reported the payment as ${paynowStatus.status}.`;
+  } else {
+    return payment; // still pending on Paynow's side
+  }
+
+  if (paynowStatus.paynowReference) {
+    payment.gatewayReference = paynowStatus.paynowReference;
+  }
+  await payment.save();
+  await notifyPayment(paymentSnapshotSource(payment));
+  return payment;
+}
+
+function paymentSnapshotSource(payment: InstanceType<typeof Payment>) {
+  return {
+    _id: payment._id,
+    patientId: payment.patientId,
+    appointmentId: payment.appointmentId,
+    status: payment.status,
+    amountPaid: payment.amountPaid,
+    amountCovered: payment.amountCovered,
+    refundedAmount: payment.refundedAmount,
+    patientBalance: payment.patientBalance,
+  };
+}
+
+/**
+ * POST /api/payments/:id/paynow
+ * Patient starts a hosted Paynow checkout for an unpaid balance and receives
+ * the URL to send them to. No card or wallet details pass through this server.
+ */
+router.post(
+  "/:id/paynow",
+  requireAuth,
+  requireRole("patient"),
+  async (req, res, next) => {
+    try {
+      const id = String(req.params.id ?? "");
+      if (!isValidObjectId(id)) {
+        return res.status(400).json({ message: "Invalid payment ID." });
+      }
+
+      if (!isPaynowConfigured()) {
+        return res.status(503).json({ message: "Online payments are not available right now." });
+      }
+
+      const patient = await Patient.findOne({ userId: req.user!.id });
+      const payment = await Payment.findById(id);
+      if (!patient || !payment || payment.patientId.toString() !== patient._id.toString()) {
+        return res.status(404).json({ message: "Payment not found." });
+      }
+
+      if (payment.currency !== "USD") {
+        return res.status(400).json({ message: "Online payment is currently available in USD only." });
+      }
+
+      if (!["unpaid", "pending", "failed"].includes(payment.status)) {
+        return res.status(409).json({ message: "This payment cannot be paid online." });
+      }
+
+      const due = Math.round(Number(payment.patientBalance ?? payment.amount) * 100) / 100;
+      if (!(due > 0)) {
+        return res.status(400).json({ message: "There is no balance due on this payment." });
+      }
+
+      const user = await User.findById(req.user!.id).select("email");
+      const authEmail = user?.email ?? "";
+      if (!authEmail) {
+        return res.status(400).json({ message: "Add an email address to your profile before paying online." });
+      }
+
+      const result = await initiatePaynowCheckout({
+        reference: String(payment._id),
+        authEmail,
+        description: "MediLink consultation",
+        amount: due,
+      });
+
+      if (!result.ok) {
+        return res.status(502).json({ message: "The payment provider could not start the checkout. Please try again." });
+      }
+
+      payment.provider = "Paynow";
+      payment.status = "pending";
+      payment.metadata = { ...(payment.metadata ?? {}), pollUrl: result.pollUrl, checkoutStartedAt: new Date().toISOString() };
+      await payment.save();
+
+      return res.json({ redirectUrl: result.redirectUrl });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+/**
+ * POST /api/payments/paynow/result
+ * Paynow's server-to-server status callback (form-encoded). The hash is verified
+ * before anything changes; a forged or unsigned update is rejected.
+ */
+router.post(
+  "/paynow/result",
+  // Keep the raw form body: the hash must be checked against exactly what Paynow sent.
+  express.text({ type: "application/x-www-form-urlencoded", limit: "16kb" }),
+  async (req, res, next) => {
+    try {
+      const raw = typeof req.body === "string" ? req.body : "";
+      let update;
+      try {
+        update = parsePaynowResult(raw);
+      } catch {
+        return res.status(400).send("Invalid Paynow update.");
+      }
+
+      if (!isValidObjectId(update.reference)) {
+        return res.status(400).send("Unknown payment.");
+      }
+
+      const payment = await Payment.findById(update.reference);
+      if (payment) {
+        await applyPaynowOutcome(payment, {
+          status: update.status,
+          amount: update.amount,
+          paynowReference: update.paynowReference,
+        });
+      }
+      return res.status(200).send("OK");
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+/**
+ * GET /api/payments/:id/paynow-status
+ * Patient-side check, used when they return from Paynow before the callback
+ * arrives. Asks Paynow directly and applies the verified result.
+ */
+router.get(
+  "/:id/paynow-status",
+  requireAuth,
+  requireRole("patient"),
+  async (req, res, next) => {
+    try {
+      const id = String(req.params.id ?? "");
+      if (!isValidObjectId(id)) {
+        return res.status(400).json({ message: "Invalid payment ID." });
+      }
+
+      const patient = await Patient.findOne({ userId: req.user!.id });
+      const payment = await Payment.findById(id);
+      if (!patient || !payment || payment.patientId.toString() !== patient._id.toString()) {
+        return res.status(404).json({ message: "Payment not found." });
+      }
+
+      const pollUrl = String(payment.metadata?.pollUrl ?? "");
+      if (payment.status === "pending" && pollUrl) {
+        try {
+          const status = await pollPaynowStatus(pollUrl);
+          await applyPaynowOutcome(payment, {
+            status: status.status,
+            amount: status.amount,
+            paynowReference: status.paynowReference,
+          });
+        } catch {
+          // Leave the payment as pending; the callback can still settle it.
+        }
+      }
+
+      return res.json({
+        status: payment.status,
+        amountPaid: payment.amountPaid,
+        patientBalance: payment.patientBalance,
+        failureReason: payment.failureReason,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
 );
 
 export default router;
