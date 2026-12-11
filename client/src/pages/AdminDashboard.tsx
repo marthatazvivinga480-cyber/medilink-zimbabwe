@@ -1163,6 +1163,16 @@ export default function AdminDashboard() {
               operations from one
               secure workspace.
             </p>
+
+            <p className="mt-3 text-sm font-semibold">
+              <Link className="text-teal underline" to="/admin/support-tickets">
+                Support tickets
+              </Link>
+              {" · "}
+              <Link className="text-teal underline" to="/admin/payments">
+                Payments
+              </Link>
+            </p>
           </div>
 
           <button

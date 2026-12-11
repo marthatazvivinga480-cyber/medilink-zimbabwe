@@ -1,14 +1,47 @@
 import { useState } from "react";
 import { Mail, MapPin, Phone } from "lucide-react";
 import FilterSelect from "../components/ui/FilterSelect";
+import { api } from "../services/api";
 
 export default function Contact() {
   const [submitted, setSubmitted] = useState(false);
+  const [reference, setReference] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
   const [topic, setTopic] = useState("");
+  const [message, setMessage] = useState("");
+  // Hidden honeypot field: real visitors never see or fill it.
+  const [website, setWebsite] = useState("");
 
-  function submit(event: React.FormEvent<HTMLFormElement>) {
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSubmitted(true);
+    setError("");
+
+    if (!topic) {
+      setError("Please choose a topic.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const { data } = await api.post("/support/contact", {
+        name,
+        email,
+        topic,
+        message,
+        website,
+      });
+      setReference(String(data.reference ?? ""));
+      setSubmitted(true);
+    } catch (requestError: unknown) {
+      const apiMessage = (requestError as { response?: { data?: { message?: string } } })
+        ?.response?.data?.message;
+      setError(apiMessage ?? "We could not send your message. Please try again or email support directly.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -80,8 +113,12 @@ export default function Contact() {
 
           {submitted ? (
             <div className="mt-8 rounded-xl bg-[#EAF8FA] p-5 text-sm leading-6 text-navy">
-              Your message has been captured in the interface.
-              The next step will be connecting this form to the backend.
+              Thank you. We have received your message and will reply soon.
+              {reference && (
+                <span className="mt-2 block font-semibold">
+                  Your reference: {reference}
+                </span>
+              )}
             </div>
           ) : (
             <form onSubmit={submit} className="mt-7 grid gap-5">
@@ -90,6 +127,10 @@ export default function Contact() {
 
                 <input
                   required
+                  minLength={2}
+                  maxLength={120}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
                   className="field mt-2"
                   placeholder="Your name"
                 />
@@ -101,10 +142,25 @@ export default function Contact() {
                 <input
                   required
                   type="email"
+                  maxLength={254}
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
                   className="field mt-2"
                   placeholder="you@example.com"
                 />
               </label>
+
+              <div style={{ display: "none" }} aria-hidden="true">
+                <label>
+                  Website
+                  <input
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={website}
+                    onChange={(event) => setWebsite(event.target.value)}
+                  />
+                </label>
+              </div>
 
               <div className="text-sm font-semibold text-navy">
                 <span>Topic</span>
@@ -129,13 +185,26 @@ export default function Contact() {
 
                 <textarea
                   required
+                  minLength={10}
+                  maxLength={4000}
+                  value={message}
+                  onChange={(event) => setMessage(event.target.value)}
                   className="field mt-2 min-h-36"
                   placeholder="How can we help?"
                 />
               </label>
 
-              <button className="btn-primary w-fit px-8">
-                Send message
+              {error && (
+                <p role="alert" className="text-sm font-medium text-red-700">
+                  {error}
+                </p>
+              )}
+
+              <button
+                className="btn-primary w-fit px-8"
+                disabled={submitting}
+              >
+                {submitting ? "Sending..." : "Send message"}
               </button>
             </form>
           )}

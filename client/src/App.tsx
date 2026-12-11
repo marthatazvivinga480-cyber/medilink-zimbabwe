@@ -28,6 +28,7 @@ const Payments = lazy(() => import("./pages/Payments"));
 
 const DoctorDashboard = lazy(() => import("./pages/DoctorDashboard"));
 const AdminPayments = lazy(() => import("./pages/AdminPayments"));
+const AdminSupport = lazy(() => import("./pages/AdminSupport"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 
 const Verification = lazy(() => import("./pages/Verification"));
@@ -198,6 +199,10 @@ export default function App() {
           <Route
             path="/admin/payments"
             element={<AdminPayments />}
+          />
+          <Route
+            path="/admin/support-tickets"
+            element={<AdminSupport />}
           />
           <Route
             path="/admin"

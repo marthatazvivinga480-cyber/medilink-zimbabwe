@@ -16,6 +16,7 @@ import consultationRoutes from "./routes/consultations.js";
 import verificationRoutes from "./routes/verification.js";
 import notificationRoutes from "./routes/notifications.js";
 import paymentRoutes from "./routes/payments.js";
+import { publicSupportRouter, adminSupportRouter } from "./routes/support.js";
 import adminRoutes from "./routes/admin.js";
 
 import {
@@ -91,6 +92,8 @@ app.use(
   paymentRoutes
 );
 
+app.use("/api/support", publicSupportRouter);
+app.use("/api/admin/support-tickets", adminSupportRouter);
 app.use("/api/admin", adminRoutes);
 
 app.use(notFound);
