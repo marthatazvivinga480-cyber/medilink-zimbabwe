@@ -753,6 +753,10 @@ router.get(
   "/:id/availability",
   async (req, res, next) => {
     try {
+      if (!isValidDoctorId(req.params.id)) {
+        return res.status(404).json({ message: "Doctor not found." });
+      }
+
       await ensureDoctorRollingAvailability(String(req.params.id));
 
       const fromDate =
@@ -787,6 +791,10 @@ router.get(
   "/:id",
   async (req, res, next) => {
     try {
+      if (!isValidDoctorId(req.params.id)) {
+        return res.status(404).json({ message: "Doctor not found." });
+      }
+
       const doctor =
         await Doctor.findById(
           req.params.id
@@ -812,5 +820,11 @@ router.get(
     }
   }
 );
+
+// Only a 24-character hex string can be a doctor id; anything else is "not found"
+// instead of letting Mongoose throw a CastError (which surfaces as a 500).
+function isValidDoctorId(id: string) {
+  return /^[a-f\d]{24}$/i.test(id);
+}
 
 export default router;
