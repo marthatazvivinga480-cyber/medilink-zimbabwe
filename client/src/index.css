@@ -1,4 +1,11 @@
 @tailwind base;
+
+/* A grid with no explicit columns must be able to shrink below its content width,
+   otherwise long text pushes the whole page sideways on small screens. Explicit
+   grid-cols-* classes still override this default. */
+.grid {
+  grid-template-columns: minmax(0, 1fr);
+}
 @tailwind components;
 @tailwind utilities;
 
