@@ -204,7 +204,7 @@ export default function Verification() {
                     Prescription
                   </p>
 
-                  <p className="mt-1 font-semibold text-navy">
+                  <p className="mt-1 break-all font-semibold text-navy">
                     {
                       data.prescription
                         .prescriptionCode
