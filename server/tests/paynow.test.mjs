@@ -23,6 +23,8 @@ test("status mapping: paid-type statuses settle, cancelled/failed do not", () =>
   assert.equal(gateway.mapPaynowStatus("Awaiting Delivery"), "paid");
   assert.equal(gateway.mapPaynowStatus("Cancelled"), "failed");
   assert.equal(gateway.mapPaynowStatus("Failed"), "failed");
+  // A refund must never be reported as a failed payment.
+  assert.equal(gateway.mapPaynowStatus("Refunded"), "refunded");
   assert.equal(gateway.mapPaynowStatus("Created"), "pending");
   assert.equal(gateway.mapPaynowStatus("Sent"), "pending");
 });

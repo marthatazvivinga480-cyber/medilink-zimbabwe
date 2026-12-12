@@ -923,7 +923,7 @@ router.patch(
 /* Paynow online checkout                                              */
 /* ------------------------------------------------------------------ */
 
-type PaynowOutcome = "paid" | "failed" | "pending";
+type PaynowOutcome = "paid" | "failed" | "refunded" | "pending";
 
 /**
  * Applies a verified Paynow status to a payment. Idempotent: repeated
@@ -936,6 +936,13 @@ async function applyPaynowOutcome(
   const outcome = mapPaynowStatus(paynowStatus.status) as PaynowOutcome;
 
   if (payment.status === "paid" || payment.status === "refunded") {
+    return payment;
+  }
+
+  if (outcome === "refunded") {
+    // Refunds are handled by the refunds process (see docs/refunds-design.md).
+    // Record the report for review and leave the payment as it is.
+    console.error(JSON.stringify({ event: "paynow_refund_reported", paymentId: String(payment._id) }));
     return payment;
   }
 

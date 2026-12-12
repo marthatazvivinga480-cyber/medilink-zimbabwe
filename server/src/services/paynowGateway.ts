@@ -110,9 +110,12 @@ export async function pollPaynowStatus(pollUrl: string): Promise<PaynowStatus> {
 }
 
 /** Maps Paynow's status text to the payment status the app uses. */
-export function mapPaynowStatus(status: string): "paid" | "failed" | "pending" {
+export function mapPaynowStatus(status: string): "paid" | "failed" | "refunded" | "pending" {
   const s = status.toLowerCase();
   if (s === "paid" || s === "awaiting delivery" || s === "delivered") return "paid";
-  if (s === "cancelled" || s === "failed" || s === "refunded") return "failed";
+  if (s === "cancelled" || s === "failed") return "failed";
+  // A refund is money going back to the patient, not a failed payment. It is
+  // reported for review and never marks a paid payment as failed.
+  if (s === "refunded") return "refunded";
   return "pending";
 }

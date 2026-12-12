@@ -2477,7 +2477,7 @@ function DoctorModal({
                         .value
                     )
                   }
-                  placeholder="General Practice"
+                  placeholder="Required, e.g. General Practice"
                 />
               </FormField>
 
