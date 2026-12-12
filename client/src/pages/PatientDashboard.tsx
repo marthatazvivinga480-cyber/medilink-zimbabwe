@@ -459,7 +459,7 @@ export default function PatientDashboard() {
             )}
           </div>
 
-          <div className="mt-10 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <section>
               <div className="flex items-center justify-between gap-4">
                 <h2 className="font-display text-xl font-bold text-navy">
