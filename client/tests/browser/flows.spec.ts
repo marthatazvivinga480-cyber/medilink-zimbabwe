@@ -84,7 +84,7 @@ test('admin reconciles claim, filters requests and uses accessible dialogs', asy
   await dialog.getByRole('button', { name: 'Save review', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Review saved' })).toBeVisible();
   expect(state.mutations[0].body).toMatchObject({ status: 'paid', amountPaid: 40, amountCovered: 60, expectedVersion: 0 });
-  await page.getByLabel('Status', { exact: true }).selectOption('medical_aid_pending');
+  await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('medical_aid_pending');
   await expect(page.getByText('No requests match these filters.')).toBeVisible();
   await page.goto('/admin'); const edit = page.getByTitle('Edit doctor', { exact: true });
   await edit.click(); await expect(page.getByRole('dialog', { name: 'Edit doctor', exact: true })).toBeVisible();
